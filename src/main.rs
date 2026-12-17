@@ -5,7 +5,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use jiff::{civil::Date, fmt::strtime, Timestamp, TimeZone};
+use jiff::{civil::Date, fmt::strtime, tz::TimeZone, Timestamp};
 use futures_util::stream::{self, Stream, StreamExt};
 use reqwest::Client;
 use rust_embed::RustEmbed;
@@ -26,7 +26,6 @@ use tracing::{error, info, warn};
 // ============================================================
 const RPC_ENDPOINTS: &[&str] = &[
     "https://rpc.pulsechain.com",
-    "https://rpc-pulsechain.g4mm4.io",
     "https://rpc.libertyswap.finance",
     "https://pulsechain-rpc.publicnode.com",
     "https://rpc.pulsechainstats.com",
@@ -1564,7 +1563,7 @@ async fn main() {
         .pool_max_idle_per_host(16)
         .pool_idle_timeout(Duration::from_secs(90))
         .tcp_keepalive(Duration::from_secs(30))
-        .user_agent("hextrack/1.1")
+        .user_agent(concat!("hextrack/", env!("CARGO_PKG_VERSION")))
         .build().unwrap();
 
     let (ptx, prx) = mpsc::unbounded_channel();
