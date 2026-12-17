@@ -145,7 +145,6 @@ pub enum HexParseError {
     #[error("hex string too long ({0} chars, max {1})")] TooLong(usize, usize),
 }
 impl U256 {
-    const ZERO: Self = Self([0; 4]);
     fn from_hex(s: &str) -> Result<Self, HexParseError> {
         let s = strip0x(s);
         if s.is_empty() { return Err(HexParseError::Empty); }
@@ -200,7 +199,6 @@ pub struct HexJsonEntry {
 impl HexJsonEntry {
     fn has_payout(&self) -> bool { self.daily_payout_hex > 0.0 && self.payout_per_tshare_hex > 0.0 }
     fn has_market(&self) -> bool { self.price_pulse_x > 0.0 && self.tshare_rate_hex > 0.0 }
-    fn complete(&self) -> bool { self.has_payout() && self.has_market() }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -658,10 +656,6 @@ async fn globals_cached(state: &AppState) -> Result<Globals, String> {
     *guard = Some((Instant::now(), g));
     Ok(g)
 }
-async fn read_daily(state: &AppState, day: u64, block: Option<u64>) -> Result<(f64, f64), String> {
-    let r = eth_calls(state, block, &[daily_call(day)]).await?;
-    decode_daily(r[0].as_deref().ok_or("dailyData() empty result")?)
-}
 
 // ============================================================
 // PRICE
@@ -949,32 +943,6 @@ async fn publish_hexjson(state: &Arc<AppState>, mut data: Vec<HexJsonEntry>) {
     persist_hexjson(&state.persister, v, &arc);
     *state.hex_json.write().await = arc;
     state.emit(AppEvent::HexJson { version: v, len });
-}
-async fn store_daily_entries(state: &Arc<AppState>, new_entries: Vec<HexJsonEntry>) {
-    if new_entries.is_empty() { return; }
-    let snapshot = {
-        let mut guard = state.hex_json.write().await;
-        let mut v: Vec<HexJsonEntry> = guard.to_vec();
-        let mut idx: HashMap<u64, usize> = v.iter().enumerate().map(|(i, e)| (e.current_day, i)).collect();
-        for e in new_entries {
-            match idx.get(&e.current_day) {
-                Some(i) => {
-                    let cur = &mut v[*i];
-                    if e.has_payout() { cur.daily_payout_hex = e.daily_payout_hex; cur.payout_per_tshare_hex = e.payout_per_tshare_hex; }
-                    if e.tshare_rate_hex > 0.0 { cur.tshare_rate_hex = e.tshare_rate_hex; }
-                    if e.price_pulse_x > 0.0 { cur.price_pulse_x = e.price_pulse_x; }
-                }
-                None => { idx.insert(e.current_day, v.len()); v.push(e); }
-            }
-        }
-        v.sort_by_key(|e| e.current_day);
-        let arc: Arc<[HexJsonEntry]> = Arc::from(v);
-        *guard = Arc::clone(&arc);
-        arc
-    };
-    let ver = state.hex_json_version.fetch_add(1, Ordering::Relaxed) + 1;
-    persist_hexjson(&state.persister, ver, &snapshot);
-    state.emit(AppEvent::HexJson { version: ver, len: snapshot.len() });
 }
 
 async fn catch_up_hexjson(state: &Arc<AppState>) -> bool {
