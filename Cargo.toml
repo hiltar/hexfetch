@@ -1,27 +1,30 @@
 [package]
 name = "hextrack-rs"
-version = "1.2.3"
-edition = "2021"
+version = "1.2.5"
+edition = "2024"
+rust-version = "1.85"
+description = "HEX staking tracker for PulseChain: RPC indexer, live charts, SSE dashboard"
+publish = false
 
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "fs", "net", "signal", "io-util"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
-tokio-util = { version = "0.7", features = ["rt"] }
-axum = { version = "0.7", features = ["http1", "json", "query", "tokio"] }
+tokio-util = "0.7"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "tracing"] }
 tower-http = { version = "0.6", features = ["compression-gzip"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip", "http2", "charset"] }
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "gzip", "http2"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
+jiff = { version = "1.1", default-features = false, features = ["std", "perf-inline"] }
 rust-embed = "8"
-futures-util = { version = "0.3", default-features = false, features = ["std"] }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-subscriber = { version = "0.3.20", default-features = false, features = ["std", "fmt", "env-filter", "tracing-log"] }
 thiserror = "2"
 
 [profile.release]
 opt-level = "s"
-lto = true
+lto = "fat"
 codegen-units = 1
-strip = true
+strip = "debuginfo"
 overflow-checks = true
