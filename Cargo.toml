@@ -2,7 +2,7 @@
 name = "hextrack-rs"
 version = "1.2.5"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 description = "HEX staking tracker for PulseChain: RPC indexer, live charts, SSE dashboard"
 publish = false
 
@@ -27,4 +27,7 @@ opt-level = "s"
 lto = "fat"
 codegen-units = 1
 strip = "debuginfo"
-overflow-checks = true
+overflow-checks = true 
+
+[profile.dev.package."*"]
+opt-level = 2
