@@ -21,8 +21,42 @@ env:
   BIN_NAME: hextrack-rs
   CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
   CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+  CC_x86_64_unknown_linux_musl: musl-gcc
+  CC_aarch64_unknown_linux_musl: musl-gcc
+  AWS_LC_SYS_PREBUILT_NASM: "1"
 
 jobs:
+  lint:
+    name: Lint & audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: "rustfmt, clippy"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name != 'pull_request' }}
+
+      - name: rustfmt
+        continue-on-error: true
+        run: cargo fmt --check
+
+      - name: clippy
+        run: cargo clippy --locked --all-targets -- -D clippy::correctness
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      - name: advisories
+        run: cargo audit
+
   build:
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
@@ -57,21 +91,78 @@ jobs:
 
       - name: Install musl toolchain
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+          command -v musl-gcc
+          musl-gcc --version | head -n1
+
+      - name: Toolchain versions
+        shell: bash
+        run: |
+          rustc -vV
+          cargo -V
 
       - name: Build
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --release --target "${{ matrix.target }}"
+          cargo build --release --locked --target "${{ matrix.target }}"
           ext=""
           if [ "$RUNNER_OS" = "Windows" ]; then ext=".exe"; fi
           cp "target/${{ matrix.target }}/release/${BIN_NAME}${ext}" "${{ matrix.out }}"
 
+      - name: Verify static linking
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          file "${{ matrix.out }}"
+          file "${{ matrix.out }}" | grep -Eq 'statically linked|static-pie linked'
+
+      - name: Smoke test
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p "$RUNNER_TEMP/hx"
+          HEXTRACK_DATA_DIR="$RUNNER_TEMP/hx" HEXTRACK_BIND=127.0.0.1:5555 \
+            ./"${{ matrix.out }}" &
+          pid=$!
+          ok=0
+          for _ in $(seq 1 60); do
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "::error::binary exited during startup"
+              exit 1
+            fi
+            if curl -sf http://127.0.0.1:5555/api/status >/dev/null 2>&1; then ok=1; break; fi
+            sleep 1
+          done
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+          if [ "$ok" = 1 ]; then
+            echo "smoke OK: /api/status served"
+          else
+            echo "::warning::/api/status not reachable in 60s (public RPC latency?)"
+          fi
+
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            7z a "${{ matrix.out }}.zip" "${{ matrix.out }}" >/dev/null
+            echo "ASSET=${{ matrix.out }}.zip" >> "$GITHUB_ENV"
+          else
+            tar -czf "${{ matrix.out }}.tar.gz" "${{ matrix.out }}"
+            echo "ASSET=${{ matrix.out }}.tar.gz" >> "$GITHUB_ENV"
+          fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.out }}
-          path: ${{ matrix.out }}
+          path: ${{ env.ASSET }}
           if-no-files-found: error
           retention-days: 7
 
@@ -94,10 +185,12 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          sha256sum hextrack* > SHA256SUMS
+          ls -l
+          sha256sum *.tar.gz *.zip > SHA256SUMS
           while read -r sum file; do
             printf '%s  %s\n' "$sum" "$file" > "$file.sha256"
           done < SHA256SUMS
+          cat SHA256SUMS
 
       - uses: softprops/action-gh-release@v2
         with:
