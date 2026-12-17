@@ -14,6 +14,7 @@ concurrency:
 
 permissions:
   contents: read
+  packages: write
 
 env:
   CARGO_TERM_COLOR: always
@@ -24,6 +25,7 @@ env:
   CC_x86_64_unknown_linux_musl: musl-gcc
   CC_aarch64_unknown_linux_musl: musl-gcc
   AWS_LC_SYS_PREBUILT_NASM: "1"
+  GHCR_IMAGE: ghcr.io/${{ github.repository_owner }}/hextrack
 
 jobs:
   lint:
@@ -32,30 +34,20 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-
+        with: { persist-credentials: false }
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: "rustfmt, clippy"
-
+        with: { components: "rustfmt, clippy" }
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.event_name != 'pull_request' }}
-
       - name: rustfmt
         continue-on-error: true
         run: cargo fmt --check
-
       - name: clippy
-        run: cargo clippy --all-targets -- -D clippy::correctness
-
+        run: cargo clippy --locked --all-targets -- -D clippy::correctness
       - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-audit
-
-      - name: advisories
-        run: cargo audit
+        with: { tool: cargo-audit }
+      - run: cargo audit
 
   build:
     name: ${{ matrix.target }}
@@ -74,21 +66,15 @@ jobs:
           - target: x86_64-pc-windows-msvc
             os: windows-2022
             out: hextrack.exe
-
     steps:
       - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-
+        with: { persist-credentials: false }
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-
+        with: { targets: ${{ matrix.target }} }
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
           save-if: ${{ github.event_name != 'pull_request' }}
-
       - name: Install musl toolchain
         if: runner.os == 'Linux'
         run: |
@@ -97,22 +83,19 @@ jobs:
           sudo apt-get install -y --no-install-recommends musl-tools
           command -v musl-gcc
           musl-gcc --version | head -n1
-
       - name: Toolchain versions
         shell: bash
         run: |
           rustc -vV
           cargo -V
-
       - name: Build
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --release --target "${{ matrix.target }}"
+          cargo build --release --locked --target "${{ matrix.target }}"
           ext=""
           if [ "$RUNNER_OS" = "Windows" ]; then ext=".exe"; fi
           cp "target/${{ matrix.target }}/release/${BIN_NAME}${ext}" "${{ matrix.out }}"
-
       - name: Verify static linking
         if: runner.os == 'Linux'
         shell: bash
@@ -120,7 +103,6 @@ jobs:
           set -euo pipefail
           file "${{ matrix.out }}"
           file "${{ matrix.out }}" | grep -Eq 'statically linked|static-pie linked'
-
       - name: Smoke test
         if: matrix.target == 'x86_64-unknown-linux-musl'
         shell: bash
@@ -143,28 +125,77 @@ jobs:
           wait "$pid" 2>/dev/null || true
           if [ "$ok" = 1 ]; then
             echo "smoke OK: /api/status served"
+            curl -sf 'http://127.0.0.1:5555/api/live-chart?range=60&interval=1' >/dev/null
+            curl -sf 'http://127.0.0.1:5555/api/live-chart?range=60&interval=1' >/dev/null
           else
             echo "::warning::/api/status not reachable in 60s (public RPC latency?)"
           fi
-
-      - name: Package
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            7z a "${{ matrix.out }}.zip" "${{ matrix.out }}" >/dev/null
-            echo "ASSET=${{ matrix.out }}.zip" >> "$GITHUB_ENV"
-          else
-            tar -czf "${{ matrix.out }}.tar.gz" "${{ matrix.out }}"
-            echo "ASSET=${{ matrix.out }}.tar.gz" >> "$GITHUB_ENV"
-          fi
-
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.out }}
-          path: ${{ env.ASSET }}
+          path: ${{ matrix.out }}
           if-no-files-found: error
           retention-days: 7
+
+  container:
+    name: Container (multi-arch)
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Prepare Docker context
+        run: |
+          set -euo pipefail
+          mkdir -p ctx
+          cp dist/hextrack     ctx/hextrack-amd64
+          cp dist/hextrack-arm ctx/hextrack-arm64
+          chmod +x ctx/hextrack-amd64 ctx/hextrack-arm64
+
+      - name: Write Dockerfile
+        run: |
+          cat > ctx/Dockerfile <<'EOF'
+          FROM scratch
+          ARG TARGETARCH
+          COPY hextrack-${TARGETARCH} /hextrack
+          ENV HEXTRACK_BIND=0.0.0.0:5555
+          EXPOSE 5555
+          ENTRYPOINT ["/hextrack"]
+          EOF
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.GHCR_IMAGE }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: ctx
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
 
   release:
     name: Release
@@ -179,19 +210,16 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-
       - name: Checksums
         shell: bash
         run: |
           set -euo pipefail
           cd dist
-          ls -l
-          sha256sum *.tar.gz *.zip > SHA256SUMS
+          sha256sum hextrack hextrack-arm hextrack.exe > SHA256SUMS
           while read -r sum file; do
             printf '%s  %s\n' "$sum" "$file" > "$file.sha256"
           done < SHA256SUMS
           cat SHA256SUMS
-
       - uses: softprops/action-gh-release@v2
         with:
           draft: true
