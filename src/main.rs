@@ -5,7 +5,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use chrono::{Datelike, Days, NaiveDate, NaiveTime, Utc};
+use jiff::{civil::Date, fmt::strtime, Timestamp, TimeZone};
 use futures_util::stream::{self, Stream, StreamExt};
 use reqwest::Client;
 use rust_embed::RustEmbed;
@@ -84,7 +84,7 @@ struct Assets;
 // ============================================================
 // SMALL HELPERS
 // ============================================================
-fn unix_now() -> u64 { Utc::now().timestamp().max(0) as u64 }
+fn unix_now() -> u64 { Timestamp::now().as_second().max(0) as u64 }
 fn jitter_ms(max: u64) -> u64 {
     let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.subsec_nanos() as u64).unwrap_or(0);
@@ -1113,9 +1113,12 @@ async fn fetch_wallet_miners(state: &AppState, addrs: &[String]) -> (Vec<Miner>,
                 let unlocked = word_u64(&r, 5).unwrap_or(0);
                 let hearts = word_f64(&r, 1).unwrap_or(0.0);
                 let auto = word_u64(&r, 6).map(|v| v != 0).unwrap_or(false);
-                let fmt = |d: u64| chrono::DateTime::from_timestamp(
-                    HEX_DAY_ZERO_UNIX + (d as i64 * SECS_PER_DAY as i64), 0)
-                    .unwrap_or(chrono::DateTime::UNIX_EPOCH).format("%d-%m-%Y").to_string();
+                let fmt = |d: u64| {
+                    let ts = Timestamp::from_second(HEX_DAY_ZERO_UNIX + d as i64 * SECS_PER_DAY as i64)
+                        .unwrap_or(Timestamp::UNIX_EPOCH);
+                    let zdt = ts.to_zoned_datetime(TimeZone::UTC);
+                    strtime::format("%d-%m-%Y", &zdt).unwrap_or_default()
+                };
                 out.push(Miner {
                     id: None, address: addr.clone(), stake_id: Some(stake_id),
                     start_date: fmt(locked), end_date: fmt(locked + days),
@@ -1271,10 +1274,10 @@ async fn hex_json_updater(state: Arc<AppState>) {
     catch_up_hexjson(&state).await;
     let mut retry_at: Option<tokio::time::Instant> = None;
     loop {
-        let now = Utc::now();
-        let mut next_1am = now.date_naive().and_time(NaiveTime::from_hms_opt(1, 0, 0).unwrap()).and_utc();
-        if next_1am <= now { next_1am = next_1am.checked_add_days(Days::new(1)).unwrap(); }
-        let secs = (next_1am - now).to_std().unwrap_or(Duration::from_secs(3600)).as_secs() + 120;
+        let now = unix_now();
+        let today_1am = now - now % SECS_PER_DAY + 3_600;
+        let next_1am = if today_1am <= now { today_1am + SECS_PER_DAY } else { today_1am };
+        let secs = (next_1am - now) + 120;
         let mut wake = tokio::time::Instant::now() + Duration::from_secs(secs);
         if let Some(t) = retry_at { wake = wake.min(t); }
         tokio::select! {
@@ -1432,8 +1435,8 @@ async fn handle_hex_json(State(state): State<Arc<AppState>>, Query(q): Query<Hex
     resp.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-cache"));
     resp
 }
-fn parse_date(s: &str) -> Option<(i32, u32, u32)> {
-    let d = NaiveDate::parse_from_str(s.trim(), "%d-%m-%Y").ok()?;
+fn parse_date(s: &str) -> Option<(i16, i8, i8)> {
+    let d = Date::strptime("%d-%m-%Y", s.trim()).ok()?;
     if !(2000..=2100).contains(&d.year()) { return None; }
     Some((d.year(), d.month(), d.day()))
 }
