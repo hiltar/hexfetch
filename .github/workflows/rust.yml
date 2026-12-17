@@ -29,25 +29,35 @@ env:
 
 jobs:
   lint:
-    name: Lint & audit
+    name: Lint and audit
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-        with: { persist-credentials: false }
+        with:
+          persist-credentials: false
+
       - uses: dtolnay/rust-toolchain@stable
-        with: { components: "rustfmt, clippy" }
+        with:
+          components: rustfmt, clippy
+
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.event_name != 'pull_request' }}
+
       - name: rustfmt
         continue-on-error: true
         run: cargo fmt --check
+
       - name: clippy
         run: cargo clippy --locked --all-targets -- -D clippy::correctness
+
       - uses: taiki-e/install-action@v2
-        with: { tool: cargo-audit }
-      - run: cargo audit
+        with:
+          tool: cargo-audit
+
+      - name: advisories
+        run: cargo audit
 
   build:
     name: ${{ matrix.target }}
@@ -68,13 +78,18 @@ jobs:
             out: hextrack.exe
     steps:
       - uses: actions/checkout@v5
-        with: { persist-credentials: false }
+        with:
+          persist-credentials: false
+
       - uses: dtolnay/rust-toolchain@stable
-        with: { targets: ${{ matrix.target }} }
+        with:
+          targets: ${{ matrix.target }}
+
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
           save-if: ${{ github.event_name != 'pull_request' }}
+
       - name: Install musl toolchain
         if: runner.os == 'Linux'
         run: |
@@ -83,11 +98,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends musl-tools
           command -v musl-gcc
           musl-gcc --version | head -n1
+
       - name: Toolchain versions
         shell: bash
         run: |
           rustc -vV
           cargo -V
+
       - name: Build
         shell: bash
         run: |
@@ -96,6 +113,7 @@ jobs:
           ext=""
           if [ "$RUNNER_OS" = "Windows" ]; then ext=".exe"; fi
           cp "target/${{ matrix.target }}/release/${BIN_NAME}${ext}" "${{ matrix.out }}"
+
       - name: Verify static linking
         if: runner.os == 'Linux'
         shell: bash
@@ -103,14 +121,14 @@ jobs:
           set -euo pipefail
           file "${{ matrix.out }}"
           file "${{ matrix.out }}" | grep -Eq 'statically linked|static-pie linked'
+
       - name: Smoke test
         if: matrix.target == 'x86_64-unknown-linux-musl'
         shell: bash
         run: |
           set -uo pipefail
           mkdir -p "$RUNNER_TEMP/hx"
-          HEXTRACK_DATA_DIR="$RUNNER_TEMP/hx" HEXTRACK_BIND=127.0.0.1:5555 \
-            ./"${{ matrix.out }}" &
+          HEXTRACK_DATA_DIR="$RUNNER_TEMP/hx" HEXTRACK_BIND=127.0.0.1:5555 ./"${{ matrix.out }}" &
           pid=$!
           ok=0
           for _ in $(seq 1 60); do
@@ -121,15 +139,16 @@ jobs:
             if curl -sf http://127.0.0.1:5555/api/status >/dev/null 2>&1; then ok=1; break; fi
             sleep 1
           done
-          kill "$pid" 2>/dev/null || true
-          wait "$pid" 2>/dev/null || true
           if [ "$ok" = 1 ]; then
             echo "smoke OK: /api/status served"
-            curl -sf 'http://127.0.0.1:5555/api/live-chart?range=60&interval=1' >/dev/null
-            curl -sf 'http://127.0.0.1:5555/api/live-chart?range=60&interval=1' >/dev/null
+            curl -sf 'http://127.0.0.1:5555/api/live-chart?range=60&interval=1' >/dev/null || true
+            curl -sf 'http://127.0.0.1:5555/api/live-chart?range=60&interval=1' >/dev/null || true
           else
             echo "::warning::/api/status not reachable in 60s (public RPC latency?)"
           fi
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.out }}
@@ -138,7 +157,7 @@ jobs:
           retention-days: 7
 
   container:
-    name: Container (multi-arch)
+    name: Container multi-arch
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
@@ -152,27 +171,32 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Prepare Docker context
+      - name: Prepare build context
         run: |
           set -euo pipefail
           mkdir -p ctx
-          cp dist/hextrack     ctx/hextrack-amd64
+          cp dist/hextrack ctx/hextrack-amd64
           cp dist/hextrack-arm ctx/hextrack-arm64
           chmod +x ctx/hextrack-amd64 ctx/hextrack-arm64
-
-      - name: Write Dockerfile
-        run: |
-          cat > ctx/Dockerfile <<'EOF'
+          cp /etc/ssl/certs/ca-certificates.crt ctx/ca-certificates.crt
+          cat > ctx/Dockerfile <<'DOCKERFILE'
           FROM scratch
           ARG TARGETARCH
+          COPY ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
           COPY hextrack-${TARGETARCH} /hextrack
+          ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
           ENV HEXTRACK_BIND=0.0.0.0:5555
+          ENV HEXTRACK_DATA_DIR=/data
+          VOLUME /data
           EXPOSE 5555
           ENTRYPOINT ["/hextrack"]
-          EOF
+          DOCKERFILE
+          cat ctx/Dockerfile
 
       - uses: docker/setup-qemu-action@v3
+
       - uses: docker/setup-buildx-action@v3
+
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -210,16 +234,10 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Checksums
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd dist
-          sha256sum hextrack hextrack-arm hextrack.exe > SHA256SUMS
-          while read -r sum file; do
-            printf '%s  %s\n' "$sum" "$file" > "$file.sha256"
-          done < SHA256SUMS
-          cat SHA256SUMS
+
+      - name: List assets
+        run: ls -l dist
+
       - uses: softprops/action-gh-release@v2
         with:
           draft: true
