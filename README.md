@@ -26,6 +26,7 @@ frontend build step is not required.
 
 <img width="1280" height="778" alt="image" src="https://github.com/user-attachments/assets/ceb599d1-c8b0-4111-9c61-704c3f8d0ffb" />  
 <img width="1280" height="784" alt="image" src="https://github.com/user-attachments/assets/5c4d495e-6b2f-428a-8a02-802340e56990" />  
+<img width="1255" height="568" alt="image" src="https://github.com/user-attachments/assets/67ba3176-84cf-4118-8dc7-6f2365868894" />  
 <img width="1280" height="784" alt="image" src="https://github.com/user-attachments/assets/45969f9f-e4e1-4264-80e5-2c1ff708f12a" />  
 <img width="1280" height="784" alt="image" src="https://github.com/user-attachments/assets/d245996b-c465-4c77-b011-776e372905bb" />  
 <img width="1280" height="784" alt="image" src="https://github.com/user-attachments/assets/a5bd3879-da12-4c3b-870d-511e9351a8e7" />
