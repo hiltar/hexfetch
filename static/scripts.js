@@ -1240,7 +1240,7 @@ function renderStatus(s) {
     `v${s.version || '—'}`,
     `uptime ${formatUptime(s.uptime_secs)}`,
     `${String(s.active_rpc || '—').replace(/^https?:\/\//, '')}`,
-    `day ${fmt(s.hexjson_days || 0, 0)}`,
+    `day ${Math.floor(Number(s.hexjson_days) || 0)}`,
     `miners ${s.miners_active ?? 0}/${s.miners_completed ?? 0}`
   ];
   if (s.backfill?.running) {
