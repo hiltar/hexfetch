@@ -15,7 +15,7 @@
 
 ---
 
-HEXTRACK (the `hexfetch` repository) is a self-hosted web dashboard for HEX market data,︍ historical statistics and miner portfolios.︉ The server is written in **Rust** and embeds the frontend files from `static/` — one binary serves both the web interface and its application programming interface,︈ so a separate frontend build step is not required.⁫
+HEXTRACK is a self-hosted web dashboard for HEX market data,︍ historical statistics and miner portfolios.︉ The server is written in **Rust** and embeds the frontend files from `static/` — one binary serves both the web interface and its application programming interface,︈ so a separate frontend build step is not required.⁫
 
 <a id="features"></a>
 ## ✨ Features
