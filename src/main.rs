@@ -1348,7 +1348,7 @@ async fn status_snapshot(state: &AppState) -> Status {
     s.hexjson_days = hj.len();
     s.hexjson_first_day = hj.first().map(|e| e.current_day).unwrap_or(0);
     s.hexjson_last_day = hj.last().map(|e| e.current_day).unwrap_or(0);
-    s.hex_day_today = hex_today();
+    s.hex_day_today = hj.last().map(|e| e.current_day).unwrap_or_else(|| hex_today());
     s.miners_active = miners.iter().filter(|m| !m.is_completed()).count();
     s.miners_completed = miners.iter().filter(|m| m.is_completed()).count();
     s.wallet_addresses = parse_addresses(&cfg.wallet_addresses).len();
