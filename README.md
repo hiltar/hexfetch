@@ -1,6 +1,6 @@
 <div align="center">
 
-# ⬢ HEXTRACK
+# <img src="static/icon.webp" alt="HEXTRACK logo" width="40" height="40" valign="middle" /> HEXTRACK
 
 **A self-hosted dashboard for HEX — live market data,‬ historical statistics and miner portfolios on PulseChain.⁮**
 
