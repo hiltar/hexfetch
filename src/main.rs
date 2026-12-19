@@ -57,7 +57,7 @@ const HEX_DAY_ZERO_UNIX: i64 = 1_575_331_200;
 const SECS_PER_DAY: u64 = 86_400;
 const HISTORICAL_QUERY_OFFSET_SECS: u64 = 3_700;
 const HISTORICAL_TIMESTAMP_TOLERANCE_SECS: u64 = 30;
-const DEFAULT_SECONDS_PER_BLOCK: f64 = 2.0;
+const DEFAULT_SECONDS_PER_BLOCK: f64 = 10.0;
 const BLOCK_TIME_SAMPLE_BLOCKS: u64 = 100_000;
 const MAX_CALLS_PER_REQ: usize = 100;
 const BACKFILL_CONCURRENCY: usize = 6;
@@ -1558,7 +1558,9 @@ async fn main() {
         .and_then(|c| serde_json::from_str(&c).ok()).unwrap_or_default();
     let (initial_miners, next_id) = normalize_miners(raw_miners);
 
+    let roots: Vec<reqwest::Certificate> = webpki_root_certs::TLS_SERVER_ROOT_CERTS
     let client = Client::builder()
+        .tls_certs_only(roots)
         .timeout(Duration::from_secs(20))
         .connect_timeout(Duration::from_secs(5))
         .pool_max_idle_per_host(16)
