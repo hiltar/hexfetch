@@ -1558,7 +1558,11 @@ async fn main() {
         .and_then(|c| serde_json::from_str(&c).ok()).unwrap_or_default();
     let (initial_miners, next_id) = normalize_miners(raw_miners);
 
-    let roots: Vec<reqwest::Certificate> = webpki_root_certs::TLS_SERVER_ROOT_CERTS;
+    let roots: Vec<reqwest::Certificate> = webpki_root_certs::TLS_SERVER_ROOT_CERTS
+        .iter()
+        .filter_map(|cert| reqwest::Certificate::from_der(cert.as_ref()).ok())
+        .collect();
+    
     let client = Client::builder()
         .tls_certs_only(roots)
         .timeout(Duration::from_secs(20))
