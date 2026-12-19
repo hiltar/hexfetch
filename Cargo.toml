@@ -8,26 +8,26 @@ publish = false
 
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "fs", "net", "signal", "io-util"] }
-tokio-stream = { version = "0.1", features = ["sync"] }
-tokio-util = "0.7"
+tokio-stream = { version = "0.1", default-features = false, features = ["sync"] }
+tokio-util = { version = "0.7", default-features = false }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "tracing"] }
-tower-http = { version = "0.6", features = ["compression-gzip"] }
-reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "gzip", "http2"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+tower-http = { version = "0.6", default-features = false, features = ["compression-gzip"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "gzip"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
-jiff = { version = "1.1", default-features = false, features = ["std", "perf-inline"] }
-rust-embed = "8"
+jiff = { version = "1.1", default-features = false, features = ["std"] }
+rust-embed = { version = "8", features = ["compression"] }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3.20", default-features = false, features = ["std", "fmt", "env-filter", "tracing-log"] }
+tracing-subscriber = { version = "0.3.20", default-features = false, features = ["std", "fmt", "tracing-log"] }
 thiserror = "2"
 
 [profile.release]
-opt-level = "s"
+opt-level = "z"
 lto = "fat"
 codegen-units = 1
-strip = "debuginfo"
-overflow-checks = true 
+panic = "abort"
+strip = true
 
 [profile.dev.package."*"]
 opt-level = 2
