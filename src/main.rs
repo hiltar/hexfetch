@@ -1545,9 +1545,10 @@ async fn handle_static(uri: axum::http::Uri) -> Response {
 // ============================================================
 #[tokio::main]
 async fn main() {
-    tracing_subscriber::fmt().with_env_filter(
-        tracing_subscriber::EnvFilter::try_from_default_env()
-            .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"))).init();
+    let level = std::env::var("RUST_LOG").ok()
+       .and_then(|s| s.parse::<tracing::Level>().ok())
+       .unwrap_or(tracing::Level::INFO);
+    tracing_subscriber::fmt().with_max_level(level).init();
     tokio::fs::create_dir_all(data_dir()).await.expect("cannot create data dir");
 
     let initial_config = sanitize_config(
