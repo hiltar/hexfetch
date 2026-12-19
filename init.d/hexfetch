@@ -1,23 +1,45 @@
 #!/sbin/openrc-run
+# HEXTRACK (hexfetch) — OpenRC service with automatic restart.
+#
+# Layout matches the README: the binary lives on persistent storage
+# (/media/mmcblk0p1/hexfetch), is staged into ramdisk before starting,
+# and application data is kept on persistent storage (NOT the ramdisk).
+#
+# Install:
+#   cp init.d/hexfetch /etc/init.d/hexfetch && chmod +x /etc/init.d/hexfetch
+#   rc-update add hexfetch default
+#   rc-service hexfetch start
+#
+# Override any variable below in /etc/conf.d/hexfetch, e.g.:
+#   HEXTRACK_BIND="127.0.0.1:5555"
+#   HEXTRACK_DATA_DIR="/media/mmcblk0p1/hexfetch/data"
 
-name="hexfetch"
-description="Run hexfetch from ramdisk"
+description="HEXTRACK PulseChain staking dashboard"
 
-command="/mnt/ramdisk/hexfetch/hexfetch-arm"
-command_background=true
-pidfile="/run/${RC_SVCNAME}.pid"
-output_log="/var/log/hexfetch.log"
-error_log="/var/log/hexfetch.log"
+: "${HEXTRACK_BINARY:=/media/mmcblk0p1/hexfetch/hexfetch-arm}"
+: "${HEXTRACK_RUNDIR:=/mnt/ramdisk/hexfetch}"
+: "${HEXTRACK_DATA_DIR:=/media/mmcblk0p1/hexfetch/data}"
+: "${HEXTRACK_BIND:=0.0.0.0:5555}"
+: "${HEXTRACK_LOG:=/var/log/hexfetch.log}"
+
+supervisor=supervise-daemon
+command="${HEXTRACK_RUNDIR}/hexfetch-arm"
+output_log="${HEXTRACK_LOG}"
+error_log="${HEXTRACK_LOG}"
+
+respawn_delay=5
+respawn_max=0
+respawn_period=1800
 
 depend() {
-    need localmount
-    use net dns
-    after bootmisc clock
+	need localmount
+	use net logger
 }
-    
+
 start_pre() {
-    if [ ! -f /mnt/ramdisk/hexfetch/hexfetch-arm ]; then
-        mkdir /mnt/ramdisk/hexfetch
-        cp /media/mmcblk0p1/hexfetch/hexfetch-arm /mnt/ramdisk/hexfetch || return 1
-    fi
+	checkpath -d -m 0755 "$HEXTRACK_RUNDIR" "$HEXTRACK_DATA_DIR" || return 1
+	checkpath -f -m 0644 "$HEXTRACK_LOG" || return 1
+	cp -f "$HEXTRACK_BINARY" "$command" || return 1
+	chmod 0755 "$command" || return 1
+	export HEXTRACK_DATA_DIR HEXTRACK_BIND
 }
