@@ -18,7 +18,7 @@ serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 jiff = { version = "1.1", default-features = false, features = ["std"] }
 rust-embed = { version = "8", features = ["compression"] }
-tracing = "0.1"
+tracing = { version = "0.1", features = ["release_max_level_info"] }
 tracing-subscriber = { version = "0.3.20", default-features = false, features = ["std", "fmt", "tracing-log"] }
 thiserror = "2"
 
